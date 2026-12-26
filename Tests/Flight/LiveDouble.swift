@@ -159,6 +159,14 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
         let state = args[idx + 1]
         let completed = ["ready", "warming", "sharing", "shared", "listening", "question", "asking", "reply", "interrupted"].contains(state)
+        // One code, and the way out that fits the phone, as a call shows it.
+        let missing: [String: FlightFault] = ["fault-31-call": .notFound, "fault-31-restarted": .notFoundAfterRestart, "fault-31-vpn": .notFoundThroughVPN, "fault-31-offline": .notFoundOffline]
+        if let same = missing[state] {
+            UserDefaults.standard.set(true, forKey:"flight.completedSetup")
+            fault = same
+            frozen = true
+            return
+        }
         // Any entry of the catalogue, such as fault-31.
         if state.hasPrefix("fault-") {
             UserDefaults.standard.set(false, forKey:"flight.completedSetup")
