@@ -39,6 +39,7 @@ enum FlightPort {
     static func order(_ hints:Hints,remembered:UInt16?)->[UInt16] {[usual]+hints.adverts.map(\.port)}
     static func remembered()->UInt16? {nil}
     static func remember(_ port:UInt16){}
+    static func missing()->Bool {false}
 }
 @MainActor class FlightPath {
     enum Kind {case wifi,cellular,offline,other,unknown}
