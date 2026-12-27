@@ -208,11 +208,17 @@
 @media(min-aspect-ratio:2/1){
   .sky::before{height:48%;background-size:100% 100%,100% 132%;background-position:center,center 40%}
 }
-@media(max-height:690px){
+@media(max-height:690px), (max-width:640px) and (max-height:720px){
   .signup{padding-block:1.35rem 8.75rem}
   .sky::before{height:33%}
   .mail{width:5.5rem;margin-bottom:1.35rem}
   .signup form{margin-top:1.25rem}
+}
+/* Short in-app sheets can report the top inset even below the status bar. */
+@media(max-width:640px) and (max-height:720px){
+  .sky{padding-top:.25rem}
+  .signup{margin-block:0 auto;padding-block:clamp(.875rem,calc(14svh - 4rem),2.25rem) max(5rem,env(safe-area-inset-bottom))}
+  .sky::before{height:clamp(9rem,calc(100% - 27.5rem),35%)}
 }
 @media(max-width:355px){
   .preference label{font-size:.875rem;gap:.45rem}
