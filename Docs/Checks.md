@@ -225,6 +225,12 @@ Internal testing only. Checked on an iPhone 17 Pro with a test copy of the app t
 
 Known: it can miss that it is done and repeat a step. Not verified: a real call with a shared screen, setup from start to end in the background, other iPhones.
 
+### 1.0 (45)
+
+- Three shortcut actions from [#34](https://github.com/PallavAg/mobile-dive/pull/34) and the two apps side by side from [#37](https://github.com/PallavAg/mobile-dive/pull/37). Their authors tried them: the shortcuts on an iPhone 17 Pro on Wi-Fi and once on cellular, Split View once on an iPhone Duo. We didn't repeat either.
+- A start in Airplane Mode asks for a network first. The setup page called that step "Go offline for a moment", which is the opposite. It now says "Go back online", and also names Wi-Fi for a phone that has no signal. Checked in the simulator.
+- Not checked: a call that stays on cellular after the shortcut.
+
 ### 1.0 (44)
 
 - A tester's iPhone Duo (iOS 27.4 beta) closed build 43 behind another app. It was the first load of the AI, right after its setup, inside Apple's graphics code. No `catch` sees that.
