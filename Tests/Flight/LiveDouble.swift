@@ -189,6 +189,9 @@ enum MindLog { static func add(_ words: String) {}; static func woke() {} }
         case "offline":
             phase = .waking; checking = true
             todo = ["Open Control Center and turn on **Airplane Mode**.", "Close Control Center and wait here.", "Turn Airplane Mode **off** again."]
+        case "online":
+            phase = .waking; checking = true
+            todo = ["Turn off **Airplane Mode**, or join Wi-Fi. Without Wi-Fi, you’ll turn it on again in a moment."]
         case "listening", "question", "asking":
             if state == "question" { lastAnswer = "The 7:30 and 8:15 tables are both free. Which one should I book?" }
             if state == "asking" { ask = OwnerAsk(["title": "Send “Running ten minutes late” to Sam in Messages"]) }

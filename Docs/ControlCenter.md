@@ -11,7 +11,7 @@ Finish setup in Mobile Dive first. Then open Control Center, tap **+**, **Add a 
 3. Talk once the timer runs in the Live Activity.
 4. End the call with the button, the Live Activity or iOS’s own sharing indicator.
 
-The same button works on the Lock Screen and on the Action button, under Settings → Action Button → Controls. The shortcut **Start a Call** and “Hey Siri, start Mobile Dive” start a call the same way, and open the app only if setup isn’t finished.
+The same button works on the Lock Screen and on the Action button, under Settings → Action Button → Controls. The shortcut **Start a Call** and “Hey Siri, start Mobile Dive” start a call the same way, and open the app only if setup isn’t finished or there is no Wi-Fi.
 
 If setup isn’t finished, a notification says so. If Mobile Dive is already on screen, it starts the call as usual.
 

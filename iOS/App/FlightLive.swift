@@ -384,10 +384,11 @@ import AVFAudio
             path.mark("restored")
         }
     }
+    /// iOS doesn’t start a VPN without any network, so get one first.
     private func comeOnline(_ id:UUID,path:FlightPath) async throws {
         path.mark("waiting-online")
         status=""
-        todo=["Turn Airplane Mode **off**. Mobile Dive asks for it again in a moment."];todoNow=0
+        todo=["Turn off **Airplane Mode**, or join Wi-Fi. Without Wi-Fi, you’ll turn it on again in a moment."];todoNow=0
         try await waitPath(id,path:path,online:true)
         todo=[]
         status="Starting the local connection…"
