@@ -68,6 +68,7 @@ function setup(form) {
       const success = document.getElementById('success')
       success.hidden = false
       success.querySelector('h1').focus()
+      window.dispatchEvent(new Event('md:joined'))
     } catch {
       feedback.textContent = !waitlistLive ? 'Preview only. No email was saved.'
         : navigator.onLine ? 'Couldn’t confirm your signup. Please try again.'
