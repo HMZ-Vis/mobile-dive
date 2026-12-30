@@ -1,0 +1,213 @@
+# Place in .github/workflows/mobile-dive-external-vpn.yml in an authorized
+# copy of PallavAg/mobile-dive. Experimental; not device-tested.
+# Does not publish a Release, request credentials, or sign with an Apple account.
+name: Build Mobile Dive (external VPN experiment)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Standard public runners have free compute. Private runs are disabled
+    # deliberately. Do not make a repository public without authorization.
+    if: github.event.repository.visibility == 'public'
+    runs-on: xcode-27
+    timeout-minutes: 55
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - name: Check out the selected source revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check tools and record source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -version -sdk iphoneos
+          python3 --version
+          command -v xcodegen || brew install xcodegen
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup target add --toolchain 1.95.0 aarch64-apple-ios
+          rustup override set 1.95.0
+      - name: Run unmodified upstream offline tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          make test
+      - name: Adapt source for an external VPN and free signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          project = Path("iOS/project.yml")
+          data = project.read_text()
+          # Only the independent fork receives these identifiers.
+          assert data.count("io.github.pallavag.skydive.live") == 3
+          data = data.replace("io.github.pallavag.skydive.live", "io.github.hmzvis.mobiledive")
+          for line in (
+              "        com.apple.developer.networking.networkextension: [packet-tunnel-provider]\n",
+              "        com.apple.developer.background-tasks.continued-processing.inference: true\n",
+              "        com.apple.developer.kernel.increased-memory-limit: true\n",
+          ):
+              assert data.count(line) == 1, line
+              data = data.replace(line, "")
+          project.write_text(data)
+          # The external-VPN edition must never call Network Extension
+          # management APIs: free provisioning may reject even a read.
+          # Keep the upstream consent and authenticated loopback probe.
+          route = Path("iOS/App/RecoveryTunnel.swift")
+          data = route.read_text().replace("io.github.pallavag.skydive.live", "io.github.hmzvis.mobiledive")
+          start = data.index("    func start(service:UInt16=")
+          end = data.index("    /// Apple's error domain and number", start)
+          data = data[:start] + """    func start(service:UInt16=FlightPort.usual,launch:Launch = .app) async throws {
+                  shared=false
+                  displaced=false
+                  try Task.checkCancellation()
+                  guard LoopbackProbe.hasVPN() else { throw FlightFault.vpnPermission }
+                  let returns:Bool
+                  if let loopback {returns=await loopback.value}
+                  else {returns=await LoopbackProbe.returns()}
+                  self.loopback=nil
+                  try Task.checkCancellation()
+                  guard returns else {throw FlightFault.vpnPermission}
+                  shared=true
+              }
+          """ + data[end:]
+          start = data.index("    func remove() async throws {")
+          end = data.index("\n    }", start)+len("\n    }")
+          data = data[:start] + "    func remove() async throws { /* No owned VPN profile in this edition. */ }" + data[end:]
+          route.write_text(data)
+          PYCODE
+          git diff --check
+          git diff -- iOS/project.yml iOS/App/RecoveryTunnel.swift > "$RUNNER_TEMP/external-vpn.patch"
+      - name: Prepare native project using upstream script
+        shell: bash
+        run: |
+          set -euo pipefail
+          FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh
+          test -d build/TestFlight/src/MobileDive.xcodeproj
+      - name: Inspect generated targets and entitlement files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/md-audit"
+          xcodebuild -project build/TestFlight/src/MobileDive.xcodeproj \
+            -scheme MobileDive -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -showBuildSettings -json \
+            > "$RUNNER_TEMP/md-audit/settings.json"
+          python3 - <<'PY'
+          import json, os, pathlib, plistlib
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "md-audit"
+          rows = json.loads((root / "settings.json").read_text())
+          report = []
+          for row in rows:
+              s = row["buildSettings"]
+              item = {k: s.get(k) for k in ("TARGET_NAME", "PRODUCT_BUNDLE_IDENTIFIER",
+                      "IPHONEOS_DEPLOYMENT_TARGET", "CODE_SIGN_ENTITLEMENTS")}
+              ent = s.get("CODE_SIGN_ENTITLEMENTS")
+              if ent:
+                  p = pathlib.Path(ent)
+                  if not p.is_absolute():
+                      p = pathlib.Path(s["SRCROOT"]) / p
+                  with p.open("rb") as f:
+                      item["declared_entitlements"] = plistlib.load(f)
+              report.append(item)
+          text = json.dumps(report, indent=2, default=str)
+          print(text)
+          (root / "entitlements.json").write_text(text + "\n")
+          PY
+      - name: Archive for physical iPhone (unsigned)
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project build/TestFlight/src/MobileDive.xcodeproj \
+            -scheme MobileDive -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/MobileDive.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" archive
+      - name: Package experimental external-VPN IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/md-output"
+          STAGE="$RUNNER_TEMP/md-stage"
+          mkdir -p "$OUT" "$STAGE/Payload"
+          ARCHIVE="$RUNNER_TEMP/MobileDive.xcarchive/Products/Applications"
+          export ARCHIVE STAGE OUT
+          python3 - <<'PY'
+          import json, os, pathlib, plistlib, shutil
+          archive, stage, out = (pathlib.Path(os.environ[k]) for k in ("ARCHIVE", "STAGE", "OUT"))
+          apps = list(archive.glob("*.app"))
+          if len(apps) != 1:
+              raise SystemExit(f"Expected exactly one iPhone application, got {apps}")
+          app = stage / "Payload" / apps[0].name
+          shutil.copytree(apps[0], app, symlinks=True)
+          def info(bundle):
+              with (bundle / "Info.plist").open("rb") as f:
+                  return plistlib.load(f)
+          main = info(app)
+          extensions = list((app / "PlugIns").glob("*.appex"))
+          tunnels = [p for p in extensions if info(p).get("NSExtension", {}).get(
+              "NSExtensionPointIdentifier") == "com.apple.networkextension.packet-tunnel"]
+          if len(tunnels) != 1:
+              raise SystemExit(f"Expected one packet tunnel; inspect upstream layout: {tunnels}")
+          # Remove only the embedded VPN provider from the test IPA.
+          # The upstream app has a documented option to reuse an external VPN.
+          # Other extensions, Swift/Rust binaries and Skydive code are unchanged.
+          removed_id = info(tunnels[0])["CFBundleIdentifier"]
+          shutil.rmtree(tunnels[0])
+          report = {
+              "app": main["CFBundleIdentifier"],
+              "minimum_ios": main.get("MinimumOSVersion"),
+              "executable": main["CFBundleExecutable"],
+              "removed_tunnel": removed_id,
+              "retained_extensions": [info(p)["CFBundleIdentifier"] for p in extensions if p not in tunnels],
+              "status": "Unsigned experimental build; SideStore signing and device behavior unverified"
+          }
+          print(json.dumps(report, indent=2))
+          (out / "package-report.json").write_text(json.dumps(report, indent=2) + "\n")
+          (out / "app-path.txt").write_text(str(app))
+          (out / "executable.txt").write_text(main["CFBundleExecutable"])
+          if tuple(map(int, (main.get("MinimumOSVersion", "999") + ".0.0").split(".")[:3])) > (27, 0, 1):
+              print("WARNING: minimum iOS may exceed user's iOS 27.0.1")
+          PY
+          APP="$(cat "$OUT/app-path.txt")"
+          EXE="$(cat "$OUT/executable.txt")"
+          lipo -verify_arch arm64 "$APP/$EXE"
+          # Check that this is an iPhoneOS app, not a simulator build.
+          xcrun vtool -show-build "$APP/$EXE" | tee "$OUT/macho-platform.txt"
+          grep -Eq 'platform IOS([[:space:]]|$)' "$OUT/macho-platform.txt"
+          rm "$OUT/app-path.txt" "$OUT/executable.txt"
+          # iOS will require SideStore to re-sign the main app and retained
+          # extensions. Do not attempt to manufacture a provisioning profile.
+          (cd "$STAGE" && zip -qry "$OUT/MobileDive-ExternalVPN-UNSIGNED.ipa" Payload)
+          unzip -tq "$OUT/MobileDive-ExternalVPN-UNSIGNED.ipa"
+          cp "$RUNNER_TEMP/md-audit/entitlements.json" "$OUT/"
+          git rev-parse HEAD > "$OUT/source-commit.txt"
+          cp "$RUNNER_TEMP/external-vpn.patch" "$OUT/"
+          (cd "$OUT" && shasum -a 256 *.ipa > SHA256SUMS.txt)
+          # Avoid uploading a large artifact against the free storage allowance.
+          python3 - <<'PY'
+          import os, pathlib
+          total = sum(p.stat().st_size for p in pathlib.Path(os.environ["OUT"]).iterdir())
+          if total > 400_000_000:
+              raise SystemExit("Artifact exceeds this workflow's 400 MB guard; review free storage quota.")
+          PY
+      - name: Upload temporary build artifact (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobileDive-ExternalVPN-experiment
+          path: ${{ runner.temp }}/md-output/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
